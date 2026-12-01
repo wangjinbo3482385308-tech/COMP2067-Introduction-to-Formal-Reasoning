@@ -1,0 +1,23 @@
+open classical
+
+variables (A : Type) (PP QQ : A → Prop)
+
+theorem dm_pred : ¬ (∀ x : A, PP x ∨ QQ x) → ∃ x : A, (¬ PP x ∧ ¬ QQ x) :=
+begin
+  assume h,
+  apply by_contradiction,
+  assume hne,
+  apply h,
+  assume a,
+  cases (em (PP a)) with hp hnp,
+  { left,
+    exact hp },
+  { right,
+    apply by_contradiction,
+    assume hnq,
+    apply hne,
+    existsi a,
+    split,
+    { exact hnp },
+    { exact hnq } },
+end
