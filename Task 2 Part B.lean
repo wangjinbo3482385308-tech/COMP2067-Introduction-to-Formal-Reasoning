@@ -1,52 +1,45 @@
 -- Task 2B: Formal verification of an atomic ledger transfer
 
--- Define a two-account ledger state.
-structure Ledger where
-  sender : Int
-  receiver : Int
-  deriving Repr, DecidableEq
+structure Ledger where            -- Two-account ledger state
+  sender : Int                    -- Sender balance (integer)
+  receiver : Int                  -- Receiver balance (integer)
+  deriving Repr, DecidableEq      -- Enable printing and decidable equality
 
--- A ledger is valid exactly when neither account has a negative balance.
-def isValid (s : Ledger) : Prop :=
-  s.sender ≥ 0 ∧ s.receiver ≥ 0
+def isValid (s : Ledger) : Prop := -- Validity predicate for a ledger state
+  s.sender ≥ 0 ∧ s.receiver ≥ 0   -- Both account balances are non-negative
 
--- Perform either an atomic transfer or a rollback.
-def atomicTransfer (s : Ledger) (amount : Int) : Ledger :=
-  if amount ≥ 0 ∧ s.sender ≥ amount then
-    { sender := s.sender - amount, receiver := s.receiver + amount }
-  else
-    s
+def atomicTransfer (s : Ledger) (amount : Int) : Ledger := -- Atomic transfer / rollback
+  if amount ≥ 0 ∧ s.sender ≥ amount then -- Guard: non-negative amount & enough funds
+    { sender := s.sender - amount,       -- Commit: debit amount from sender
+      receiver := s.receiver + amount }  -- Commit: credit same amount to receiver
+  else                                   -- Guard fails: reject transfer
+    s                                    -- Rollback: return state unchanged
 
--- Conservation of funds: a transfer never changes the combined balance.
+-- Invariant 1: total balance is conserved on both commit and rollback
 theorem conservation_of_funds (s : Ledger) (amount : Int) :
     (atomicTransfer s amount).sender + (atomicTransfer s amount).receiver =
-      s.sender + s.receiver := by
-  -- Split on whether the transfer guard succeeds.
-  by_cases h_guard : amount ≥ 0 ∧ s.sender ≥ amount
-  · -- Committed transfer: unfold the update and solve with linear arithmetic.
-    rw [atomicTransfer, ite_eq_left h_guard]
-    change s.sender - amount + (s.receiver + amount) =
-      s.sender + s.receiver
-    omega
-  · -- Rejected transfer: the state is unchanged, so both sides are equal.
-    rw [atomicTransfer, ite_eq_right h_guard]
+      s.sender + s.receiver := by        -- Goal: post-transfer sum equals initial sum
+  by_cases h_guard : amount ≥ 0 ∧ s.sender ≥ amount -- Split on transfer guard
+  · -- Commit branch (h_guard holds)
+    rw [atomicTransfer, ite_eq_left h_guard] -- Unfold def; take commit branch
+    change s.sender - amount + (s.receiver + amount) = -- Project updated fields
+      s.sender + s.receiver              -- Reduced arithmetic equality goal
+    omega                                -- Close linear integer identity
+  · -- Rollback branch (¬ h_guard holds)
+    rw [atomicTransfer, ite_eq_right h_guard] -- Unfold to s; rfl closes goal
 
--- No underflow: validity is preserved on both the commit and rollback paths.
+-- Invariant 2: non-negative balances are preserved (no underflow)
 theorem no_underflow_invariant (s : Ledger) (amount : Int)
-    (h_valid : isValid s) :
-    isValid (atomicTransfer s amount) := by
-  -- Expand the validity predicate in the hypothesis and the goal.
-  unfold isValid at h_valid ⊢
-  -- Split on whether the transfer guard succeeds.
-  by_cases h_guard : amount ≥ 0 ∧ s.sender ≥ amount
-  · -- Committed transfer: prove non-negativity of both updated balances.
-    rw [atomicTransfer, ite_eq_left h_guard]
-    change s.sender - amount ≥ 0 ∧ s.receiver + amount ≥ 0
-    constructor
-    · -- The sender retains enough funds to pay the transfer amount.
-      omega
-    · -- The receiver's balance cannot decrease.
-      omega
-  · -- Rejected transfer: the original state, known valid, is returned.
-    rw [atomicTransfer, ite_eq_right h_guard]
-    exact h_valid
+    (h_valid : isValid s) :              -- Hypothesis: initial ledger is valid
+    isValid (atomicTransfer s amount) := by -- Goal: output ledger stays valid
+  unfold isValid at h_valid ⊢            -- Expand isValid in hypothesis and goal
+  by_cases h_guard : amount ≥ 0 ∧ s.sender ≥ amount -- Split on transfer guard
+  · -- Commit branch (h_guard holds)
+    rw [atomicTransfer, ite_eq_left h_guard] -- Unfold def; take commit branch
+    change s.sender - amount ≥ 0 ∧ s.receiver + amount ≥ 0 -- Project fields
+    constructor                          -- Split conjunction into two subgoals
+    · omega                              -- Sender ≥ 0 (from s.sender ≥ amount)
+    · omega                              -- Receiver ≥ 0 (from receiver, amount ≥ 0)
+  · -- Rollback branch (¬ h_guard holds)
+    rw [atomicTransfer, ite_eq_right h_guard] -- Unfold def; take rollback s
+    exact h_valid                        -- Close goal with initial validity
